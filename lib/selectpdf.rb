@@ -170,7 +170,52 @@ module SelectPdf
   NEW_LINE = "\r\n"
 
   # Library version
-  CLIENT_VERSION = '1.6.0'
+  CLIENT_VERSION = '1.7.0'
+
+  # Default base URL of the SelectPdf API. Every API endpoint is built from the base URL.
+  DEFAULT_API_BASE_URL = 'https://selectpdf.com'
+
+  # Environment variable that sets the base URL of the SelectPdf API when no base URL is set in code.
+  API_BASE_URL_ENVIRONMENT_VARIABLE = 'SELECTPDF_API_BASE_URL'
+
+  # API endpoint paths, relative to the base URL.
+  CONVERT_ENDPOINT_PATH = '/api2/convert/'
+  ASYNC_ENDPOINT_PATH = '/api2/asyncjob/'
+  WEB_ELEMENTS_ENDPOINT_PATH = '/api2/webelements/'
+  private_constant :CONVERT_ENDPOINT_PATH, :ASYNC_ENDPOINT_PATH, :WEB_ELEMENTS_ENDPOINT_PATH
+
+  @global_api_base_url = nil
+
+  class << self
+    # Base URL of the SelectPdf API for all the clients created afterwards, set with global_api_base_url=. Nil if not set.
+    attr_reader :global_api_base_url
+
+    # Set the base URL of the SelectPdf API for all the clients created afterwards (for example https://api.example.com).
+    # A base URL set on a client (constructor or api_base_url=) takes precedence. Nil or empty removes the global setting.
+    #
+    # @param base_url API base URL.
+    def global_api_base_url=(base_url)
+      @global_api_base_url = normalize_api_base_url(base_url)
+    end
+
+    # Normalize a base URL: strip it and remove the trailing slashes. Nil if empty.
+    def normalize_api_base_url(base_url)
+      return nil if base_url.nil?
+
+      url = base_url.to_s.strip.sub(%r{/+\z}, '')
+      url.empty? ? nil : url
+    end
+
+    # Resolve the base URL. Precedence: set in code (client, then global) > environment variable > default.
+    def resolve_api_base_url(base_url)
+      normalize_api_base_url(base_url) ||
+        @global_api_base_url ||
+        normalize_api_base_url(ENV[API_BASE_URL_ENVIRONMENT_VARIABLE]) ||
+        DEFAULT_API_BASE_URL
+    end
+
+    private :normalize_api_base_url
+  end
 
   # Default upgrade URL displayed in demo-mode error messages.
   DEMO_UPGRADE_URL = 'https://selectpdf.com/pricing/'
@@ -322,6 +367,9 @@ module SelectPdf
     # API web elements endpoint
     attr_writer :api_web_elements_endpoint
 
+    # API base URL. Every endpoint is built from it.
+    attr_reader :api_base_url
+
     # Ping interval in seconds for asynchronous calls. Default value is 3 seconds.
     attr_reader :async_calls_ping_interval
 
@@ -355,14 +403,20 @@ module SelectPdf
 
     # Class constructor
     def initialize
+      # API base URL
+      @api_base_url = SelectPdf.resolve_api_base_url(nil)
+
+      # Path of the main API endpoint, relative to the base URL.
+      @api_endpoint_path = CONVERT_ENDPOINT_PATH
+
       # API endpoint
-      @api_endpoint = 'https://selectpdf.com/api2/convert/'
+      @api_endpoint = @api_base_url + @api_endpoint_path
 
       # API async jobs endpoint
-      @api_async_endpoint = 'https://selectpdf.com/api2/asyncjob/'
+      @api_async_endpoint = @api_base_url + ASYNC_ENDPOINT_PATH
 
       # API web elements endpoint
-      @api_web_elements_endpoint = 'https://selectpdf.com/api2/webelements/'
+      @api_web_elements_endpoint = @api_base_url + WEB_ELEMENTS_ENDPOINT_PATH
 
       # Parameters that will be sent to the API.
       @parameters = {}
@@ -397,6 +451,33 @@ module SelectPdf
       # Maximum number of pings for asynchronous calls. Default value is 1,000 pings.
       @async_calls_max_pings = 1000
     end
+
+    # Set the base URL of the SelectPdf API for this client (for example https://api.example.com).
+    # Every endpoint of the client is built from it, except the endpoints changed with api_endpoint=, api_async_endpoint= or api_web_elements_endpoint=.
+    # Nil or empty goes back to the global base URL (SelectPdf.global_api_base_url=), then to the SELECTPDF_API_BASE_URL environment variable,
+    # then to the default (https://selectpdf.com).
+    #
+    # @param base_url API base URL.
+    def api_base_url=(base_url)
+      old_base_url = @api_base_url
+      @api_base_url = SelectPdf.resolve_api_base_url(base_url)
+
+      # endpoints that were changed explicitly are kept
+      @api_endpoint = @api_base_url + @api_endpoint_path if @api_endpoint == old_base_url + @api_endpoint_path
+      @api_async_endpoint = @api_base_url + ASYNC_ENDPOINT_PATH if @api_async_endpoint == old_base_url + ASYNC_ENDPOINT_PATH
+      if @api_web_elements_endpoint == old_base_url + WEB_ELEMENTS_ENDPOINT_PATH
+        @api_web_elements_endpoint = @api_base_url + WEB_ELEMENTS_ENDPOINT_PATH
+      end
+    end
+
+    # Set the path of the main API endpoint, relative to the base URL.
+    #
+    # @param endpoint_path Endpoint path (for example /api2/pdfmerge/).
+    def api_endpoint_path=(endpoint_path)
+      @api_endpoint = @api_base_url + endpoint_path if @api_endpoint == @api_base_url + @api_endpoint_path
+      @api_endpoint_path = endpoint_path
+    end
+    protected :api_endpoint_path=
 
     # Create a POST request.
     #
@@ -690,10 +771,12 @@ module SelectPdf
     # Construct the Usage client.
     #
     # @param api_key API Key.
-    def initialize(api_key)
+    # @param base_url Optional API base URL (for example https://api.example.com). Nil uses the global base URL, the SELECTPDF_API_BASE_URL environment variable or the default (https://selectpdf.com).
+    def initialize(api_key, base_url = nil)
       super()
-      @api_endpoint = 'https://selectpdf.com/api2/usage/'
+      self.api_endpoint_path = '/api2/usage/'
       @parameters['key'] = api_key
+      self.api_base_url = base_url unless base_url.nil?
     end
 
     # Get API usage information with history if specified.
@@ -1032,7 +1115,8 @@ module SelectPdf
     # output is watermarked and capped at 5 pages, but no signup is required.
     #
     # @param api_key API Key. Defaults to nil, which selects demo mode. Pass a real key for full unwatermarked output.
-    def initialize(api_key = nil)
+    # @param base_url Optional API base URL (for example https://api.example.com). Nil uses the global base URL, the SELECTPDF_API_BASE_URL environment variable or the default (https://selectpdf.com).
+    def initialize(api_key = nil, base_url = nil)
       super()
 
       @clamped_fields = []
@@ -1042,11 +1126,13 @@ module SelectPdf
 
       if @demo_mode
         # Demo is keyless - the key parameter is not sent.
-        @api_endpoint = 'https://selectpdf.com/api2/convert/demo/'
+        self.api_endpoint_path = '/api2/convert/demo/'
       else
-        @api_endpoint = 'https://selectpdf.com/api2/convert/'
+        self.api_endpoint_path = '/api2/convert/'
         @parameters['key'] = api_key
       end
+
+      self.api_base_url = base_url unless base_url.nil?
     end
 
     # True if the client was constructed for the keyless demo endpoint (api_key was nil, empty, or "demo").
@@ -2220,8 +2306,8 @@ module SelectPdf
   #    print("An error occurred: #{e}")
   #  end
   class InvoiceClient < HtmlToPdfClient
-    # The production endpoint for hybrid electronic invoices.
-    INVOICE_ENDPOINT = 'https://selectpdf.com/api2/invoice/'
+    # The production endpoint for hybrid electronic invoices on the default base URL.
+    INVOICE_ENDPOINT = "#{DEFAULT_API_BASE_URL}/api2/invoice/"
 
     # Construct the Invoice Client.
     #
@@ -2229,15 +2315,16 @@ module SelectPdf
     # Raises ApiException when no API key is supplied.
     #
     # @param api_key API Key.
-    def initialize(api_key)
+    # @param base_url Optional API base URL (for example https://api.example.com). Nil uses the global base URL, the SELECTPDF_API_BASE_URL environment variable or the default (https://selectpdf.com).
+    def initialize(api_key, base_url = nil)
       if api_key.nil? || api_key.empty? || api_key.strip.downcase == 'demo'
         raise ApiException.new('An API key is required to create electronic invoices. The keyless demo endpoint does not support them.'),
               'An API key is required to create electronic invoices. The keyless demo endpoint does not support them.'
       end
 
-      super(api_key)
+      super(api_key, base_url)
 
-      @api_endpoint = INVOICE_ENDPOINT
+      self.api_endpoint_path = '/api2/invoice/'
 
       # The carrier has to be PDF/A-3; default to the accessible level, which the standards recommend. Overridable with pdf_standard.
       @parameters['pdf_standard'] = PdfStandard::PDF_A3A
@@ -2564,7 +2651,7 @@ module SelectPdf
     # @param job_id Job ID.
     def initialize(api_key, job_id)
       super()
-      @api_endpoint = 'https://selectpdf.com/api2/webelements/'
+      self.api_endpoint_path = WEB_ELEMENTS_ENDPOINT_PATH
       @parameters['key'] = api_key
       @parameters['job_id'] = job_id
     end
@@ -2591,7 +2678,7 @@ module SelectPdf
     # @param job_id Job ID.
     def initialize(api_key, job_id)
       super()
-      @api_endpoint = 'https://selectpdf.com/api2/asyncjob/'
+      self.api_endpoint_path = ASYNC_ENDPOINT_PATH
       @parameters['key'] = api_key
       @parameters['job_id'] = job_id
     end
@@ -2666,12 +2753,14 @@ module SelectPdf
     # Construct the Pdf Merge Client.
     #
     # @param api_key API Key.
-    def initialize(api_key)
+    # @param base_url Optional API base URL (for example https://api.example.com). Nil uses the global base URL, the SELECTPDF_API_BASE_URL environment variable or the default (https://selectpdf.com).
+    def initialize(api_key, base_url = nil)
       super()
-      @api_endpoint = 'https://selectpdf.com/api2/pdfmerge/'
+      self.api_endpoint_path = '/api2/pdfmerge/'
       @parameters['key'] = api_key
 
       @file_idx = 0
+      self.api_base_url = base_url unless base_url.nil?
     end
 
     # Add local PDF document to the list of input files.
@@ -3033,12 +3122,14 @@ module SelectPdf
     # Construct the Pdf To Text Client.
     #
     # @param api_key API Key.
-    def initialize(api_key)
+    # @param base_url Optional API base URL (for example https://api.example.com). Nil uses the global base URL, the SELECTPDF_API_BASE_URL environment variable or the default (https://selectpdf.com).
+    def initialize(api_key, base_url = nil)
       super()
-      @api_endpoint = 'https://selectpdf.com/api2/pdftotext/'
+      self.api_endpoint_path = '/api2/pdftotext/'
       @parameters['key'] = api_key
 
       @file_idx = 0
+      self.api_base_url = base_url unless base_url.nil?
     end
 
     # Get the text from the specified pdf.

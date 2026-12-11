@@ -1,7 +1,7 @@
 Gem::Specification.new do |s|
   s.platform    = Gem::Platform::RUBY
   s.name        = 'selectpdf'
-  s.version     = '1.6.0'
+  s.version     = '1.7.0'
   s.summary     = 'SelectPdf Online REST API client library for Ruby. Contains HTML to PDF converter, ZUGFeRD / Factur-X electronic invoices, PDF merge, PDF to text extractor, search PDF.'
   s.description = <<-EOF
                       SelectPdf Online REST API is a professional solution for managing PDF documents online.

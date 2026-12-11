@@ -1,3 +1,8 @@
+### 1.7.0
+* API base URL setting: every endpoint is built from one base URL. Set it per client (api_base_url=, or the new optional base_url constructor argument, e.g. SelectPdf::HtmlToPdfClient.new(api_key, base_url)), for all clients (SelectPdf.global_api_base_url=) or with the SELECTPDF_API_BASE_URL environment variable. A base URL set in code takes precedence over the environment variable. api_base_url returns the base URL in use.
+* The default base URL is unchanged (https://selectpdf.com), so nothing changes for code that does not set it.
+* Endpoints set with api_endpoint=, api_async_endpoint= or api_web_elements_endpoint= still take precedence over the base URL.
+
 ### 1.6.0
 * Includes the 1.5.0 features of the SelectPdf API clients (there was no separate 1.5.0 Ruby release).
 * Accessible PDF and PDF standards on HtmlToPdfClient: tagged, pdf_standard (new SelectPdf::PdfStandard class: Full, PdfA, PdfA2B, PdfA3A, PdfA3B, PdfA3U, PdfX, PdfSiqQ_A, PdfSiqQ_B) and doc_language.
